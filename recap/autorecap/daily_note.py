@@ -32,6 +32,8 @@ def run_git(args: list[str], cwd: pathlib.Path) -> tuple[int, str, str]:
             text=True,
             timeout=30,
             check=False,
+            # GIT_EDITOR outranks core.editor; an editor would hang rebase --continue
+            env={**os.environ, "GIT_EDITOR": "true"},
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         return 1, "", str(e)
@@ -142,7 +144,7 @@ def _resolve_rebase(repo_root: pathlib.Path, resolve: Resolver) -> bool:
             if run_git(["add", rel], repo_root)[0] != 0:
                 return False
             log(f"rebase conflict resolved by re-applying recap blocks: {rel}")
-        code, _, err = run_git(["-c", "core.editor=true", "rebase", "--continue"], repo_root)
+        code, _, err = run_git(["rebase", "--continue"], repo_root)
         if code == 0:
             continue
         # a failed diff also prints nothing, so its exit code decides, not its output

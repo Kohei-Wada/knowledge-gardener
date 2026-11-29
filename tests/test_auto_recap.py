@@ -1053,6 +1053,50 @@ def test_push_reapplies_block_when_both_machines_created_the_daily_note(tmp_path
     assert "<<<<<<<" not in text
 
 
+def test_conflicted_push_rebase_finishes_when_git_editor_is_set(tmp_path):
+    """A `GIT_EDITOR` in the environment outranks `core.editor`.
+
+    `rebase --continue` then opens that editor; with no terminal it hangs or
+    fails, the rebase is aborted, and every later recap stacks on the conflict.
+    """
+    vault, daily, repo = make_vault(tmp_path)
+    state = tmp_path / "state"
+    remote, other = _init_remote(tmp_path, repo)
+    today = _dt.date.today().isoformat()
+
+    other_daily = other / "vault" / DAILY_FOLDER_REL / f"{today}.md"
+    other_daily.parent.mkdir(parents=True, exist_ok=True)
+    other_daily.write_text(
+        "<!-- kg-recap-sid:othersid -->\n"
+        "## Session 08:00〜08:30  @other\n"
+        "\n"
+        "### Timeline\n"
+        "- 08:00 work on the other machine\n"
+        "<!-- /kg-recap-sid:othersid -->\n"
+    )
+    subprocess.run(["git", "add", "-A"], cwd=other, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "other machine recap"], cwd=other, check=True)
+    subprocess.run(["git", "push", "-q"], cwd=other, check=True)
+
+    write_session_log(state, "editor00", ["09:00 tool=Edit target=a.md"])
+    fake = make_fake_claude(tmp_path, _canned_recap_with_discovery())
+    env = happy_env(vault, fake)
+    env["KG_AUTO_RECAP_NO_PUSH"] = "0"
+    env["GIT_EDITOR"] = "false"  # an editor that cannot run here
+    run_hook({"session_id": "editor00-uuid"}, env_extra=env, state_home=state)
+
+    assert not (repo / ".git" / "rebase-merge").exists()
+    subprocess.run(["git", "fetch", "-q"], cwd=repo, check=True)
+    ahead_behind = subprocess.run(
+        ["git", "rev-list", "--left-right", "--count", "HEAD...@{u}"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert ahead_behind.stdout.split() == ["0", "0"]
+
+
 def test_failed_conflict_check_after_continue_aborts_instead_of_skipping(tmp_path, monkeypatch):
     """A failing `git diff` must not be read as "no conflicts left".
 
@@ -1071,7 +1115,7 @@ def test_failed_conflict_check_after_continue_aborts_instead_of_skipping(tmp_pat
             return 1, "", "conflict"
         if args == ["diff", "--name-only", "--diff-filter=U"]:
             return unmerged.pop(0) if unmerged else (128, "", "fatal: index broken")
-        if args[:3] == ["-c", "core.editor=true", "rebase"]:
+        if args == ["rebase", "--continue"]:
             return 1, "", "could not commit"
         return 0, "", ""
 
