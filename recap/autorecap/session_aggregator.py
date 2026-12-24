@@ -18,6 +18,7 @@ class Aggregation:
     duration_min: int
     timeline: list[str]
     referenced_notes: list[str]
+    created_notes: list[str]
     entries: list[dict]
 
     def entries_after(self, ts: float) -> list[dict]:
@@ -43,6 +44,7 @@ def aggregate_transcript(transcript_path: str | pathlib.Path | None, date: _dt.d
         duration_min=duration_minutes(start, end),
         timeline=render_timeline(entries),
         referenced_notes=list(referenced),
+        created_notes=list(dict.fromkeys(e["created_note"] for e in entries if "created_note" in e)),
         entries=entries,
     )
 

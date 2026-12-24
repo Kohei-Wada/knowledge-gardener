@@ -98,11 +98,12 @@ def main(argv: list[str] | None = None) -> int:
     target = DailyTarget(
         path=daily_path, insert_before=args.insert_before, template=None,
         session_file=cached.get("session_file", ""), session_references=cached.get("session_references", ""),
+        session_created=cached.get("session_created", ""),
     )
     if not write_recap(
         vault_path, target, date=_dt.date.today().isoformat(), sid8=sid8,
         start_hhmm=start, end_hhmm=end, timeline_bullets=timeline,
-        note_rels=agg.referenced_notes, commit=not args.no_commit,
+        note_rels=agg.referenced_notes, created_rels=agg.created_notes, commit=not args.no_commit,
     ):
         sys.stderr.write("the vault's hooks rejected the daily note; the block was taken back out (see auto-recap.log)\n")
         return 1

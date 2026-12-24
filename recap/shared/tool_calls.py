@@ -5,7 +5,8 @@ the session runs. A subagent's calls are not in the parent transcript; they
 sit in `<transcript minus .jsonl>/subagents/*.jsonl` and are read too.
 
 An entry is one completed call: `{"ts", "hhmm", "tool", "target", "status"}`,
-stamped with the local time its result arrived. Calls that failed or were
+stamped with the local time its result arrived. A `Write` that made a new file
+inside the vault also carries that file's vault path as `created_note`. Calls that failed or were
 denied are left out, as are navigation and plumbing tools and trivial shell
 commands. Secrets are redacted before a target leaves this module.
 """
@@ -37,6 +38,9 @@ BASH_TRIVIAL = frozenset({
     "which", "type", "grep", "rg", "wc", "sort", "uniq",
     "date", "printf", "true", "false",
 })
+
+# Subagent transcripts can lack the structured result, so the text decides.
+_CREATED_RESULT = "File created successfully"
 
 TARGET_MAX = 80
 ELLIPSIS = "…"
@@ -156,11 +160,19 @@ def _status(tool_result) -> str | None:
     return None
 
 
-def _entry(tool_name: str, tool_input: dict, tool_result, when: _dt.datetime,
+def _result_text(content) -> str:
+    if isinstance(content, list):
+        return " ".join(str(b.get("text") or "") for b in content if isinstance(b, dict))
+    return content if isinstance(content, str) else ""
+
+
+def _entry(tool_name: str, tool_input: dict, tool_result, result_text: str, when: _dt.datetime,
            vault: pathlib.Path | None) -> dict | None:
-    note_rel = None
+    note_rel = created_rel = None
     if tool_name == "Read":
         note_rel = _vault_relative(tool_input.get("file_path") or "", vault)
+    elif tool_name == "Write" and result_text.startswith(_CREATED_RESULT):
+        created_rel = _vault_relative(tool_input.get("file_path") or "", vault)
     if tool_name in ALWAYS_SKIP and note_rel is None:
         return None
     if tool_name == "Bash" and _bash_head(tool_input.get("command") or "") in BASH_TRIVIAL:
@@ -172,13 +184,16 @@ def _entry(tool_name: str, tool_input: dict, tool_result, when: _dt.datetime,
             target = _compose_target(tool_name, tool_input)
         except Exception:
             target = "?"
-    return {
+    entry = {
         "ts": when.timestamp(),
         "hhmm": when.strftime("%H:%M"),
         "tool": tool_name,
         "target": _privacy_strip(target),
         "status": _status(tool_result),
     }
+    if created_rel is not None:
+        entry["created_note"] = _privacy_strip(created_rel)
+    return entry
 
 
 def _local_time(ts: str) -> _dt.datetime | None:
@@ -230,7 +245,8 @@ def _calls_in(path: pathlib.Path, date: _dt.date, vault: pathlib.Path | None,
                         continue
                     seen.add(use_id)
                     name, tool_input = uses[use_id]
-                    entry = _entry(name, tool_input, d.get("toolUseResult"), when, vault)
+                    entry = _entry(name, tool_input, d.get("toolUseResult"),
+                                   _result_text(block.get("content")), when, vault)
                     if entry is not None:
                         out.append(entry)
     return out
