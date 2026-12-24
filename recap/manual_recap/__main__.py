@@ -17,9 +17,10 @@ import sys
 import time
 
 from ..autorecap.block import extract_timeline_bullets, upsert_session_block
-from ..autorecap.daily_note_resolver import DailyTarget, cached_discovery
+from ..autorecap.daily_note_resolver import DailyTarget, cached_discovery, resolve_template
 from ..autorecap.session_aggregator import aggregate_transcript
-from ..autorecap.writer import write_recap
+from ..autorecap.session_file import SessionFile, resolve_session_path
+from ..autorecap.writer import render_session, write_recap
 from ..shared.pass_state import mark_covered
 
 
@@ -32,7 +33,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--daily-path", required=True, help="Absolute path to today's daily note (resolved by the skill).")
     p.add_argument("--timeline-file", default="", help="File with the assistant-authored ### Timeline section. Omitted -> deterministic filtered timeline.")
     p.add_argument("--insert-before", default="", help="Heading to insert a NEW block before (default: append at EOF).")
-    p.add_argument("--dry-run", action="store_true", help="Print the daily-note diff and exit without writing.")
+    p.add_argument("--dry-run", action="store_true", help="Print the diff of the file that gets the Timeline and exit without writing.")
     p.add_argument("--no-commit", action="store_true", help="Write the file but skip git commit/push.")
     return p.parse_args(argv)
 
@@ -79,35 +80,47 @@ def main(argv: list[str] | None = None) -> int:
         if bullets:
             timeline = bullets
     daily_path = pathlib.Path(args.daily_path)
-    existing = daily_path.read_text(encoding="utf-8") if daily_path.is_file() else ""
-    new = upsert_session_block(
-        existing, sid8, start_hhmm=start, end_hhmm=end,
-        timeline_bullets=timeline, insert_before=args.insert_before,
+    vault_path = pathlib.Path(vault)
+    date = _dt.date.today().isoformat()
+    cached = cached_discovery(vault_path) or {}
+    target = DailyTarget(
+        path=daily_path, insert_before=args.insert_before,
+        template=resolve_template(vault_path, cached.get("template")),
+        session_file=cached.get("session_file", ""), session_references=cached.get("session_references", ""),
+        session_created=cached.get("session_created", ""),
+        session_links_skip=cached.get("session_links_skip", ""),
+        session_index=cached.get("session_index", ""),
     )
 
     if args.dry_run:
+        path = resolve_session_path(vault_path, target.session_file, date=date, start_hhmm=start, sid8=sid8)
+        if target.session_index and path is not None:
+            shown = path
+            existing = path.read_text(encoding="utf-8") if path.is_file() else ""
+            new = render_session(SessionFile(vault_path, path), target, start_hhmm=start, end_hhmm=end,
+                                 timeline_bullets=timeline, created_rels=agg.created_notes,
+                                 consulted_rels=agg.consulted_notes)
+        else:
+            shown = daily_path
+            existing = daily_path.read_text(encoding="utf-8") if daily_path.is_file() else ""
+            new = upsert_session_block(
+                existing, sid8, start_hhmm=start, end_hhmm=end,
+                timeline_bullets=timeline, insert_before=args.insert_before,
+            )
         diff = difflib.unified_diff(
             existing.splitlines(keepends=True), new.splitlines(keepends=True),
-            fromfile=str(daily_path), tofile=f"{daily_path} (new)",
+            fromfile=str(shown), tofile=f"{shown} (new)",
         )
         sys.stdout.write("".join(diff))
         return 0
 
-    vault_path = pathlib.Path(vault)
-    cached = cached_discovery(vault_path) or {}
-    target = DailyTarget(
-        path=daily_path, insert_before=args.insert_before, template=None,
-        session_file=cached.get("session_file", ""), session_references=cached.get("session_references", ""),
-        session_created=cached.get("session_created", ""),
-        session_links_skip=cached.get("session_links_skip", ""),
-    )
     if not write_recap(
-        vault_path, target, date=_dt.date.today().isoformat(), sid8=sid8,
+        vault_path, target, date=date, sid8=sid8,
         start_hhmm=start, end_hhmm=end, timeline_bullets=timeline,
         note_rels=agg.referenced_notes, created_rels=agg.created_notes,
         consulted_rels=agg.consulted_notes, commit=not args.no_commit,
     ):
-        sys.stderr.write("the vault's hooks rejected the daily note; the block was taken back out (see auto-recap.log)\n")
+        sys.stderr.write("the vault's hooks rejected the recap; it was taken back out (see auto-recap.log)\n")
         return 1
     mark_covered(sid8, started)
     return 0

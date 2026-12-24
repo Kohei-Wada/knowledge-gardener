@@ -42,31 +42,53 @@ def upsert_references(note_text: str, heading: str, note_rels: list[str],
     Append-only: existing bullets are never reordered or removed, and a note
     whose link already appears anywhere in the text is not added again.
     """
-    heading = heading.strip()
-    if not heading or not note_rels:
-        return note_text
-
     bullets = []
     for rel in note_rels:
         target = link_for(rel, daily_rel_dir)
         if f"]({target})" in note_text:
             continue
         bullets.append(f"- [{_title_of(rel)}]({target})")
-    if not bullets:
-        return note_text
+    return _append_bullets(note_text, heading, bullets)
 
-    section_re = re.compile(
-        rf"^{re.escape(heading)}[ \t]*\n(.*?)(?=^## |^<!-- kg-recap-sid:|\Z)",
+
+def upsert_session_link(note_text: str, heading: str, label: str, target: str) -> str:
+    """List a session's file under `heading`, once. A line already there is never rewritten."""
+    if f"]({target})" in note_text:
+        return note_text
+    return _append_bullets(note_text, heading, [f"- [{label}]({target})"])
+
+
+def copy_session_links(note_text: str, source_text: str, heading: str) -> str:
+    """Carry the session links of `source_text` that `note_text` does not have yet."""
+    m = _section_re(heading).search(source_text)
+    bullets = [b for b in (m.group(1).splitlines() if m else [])
+               if (link := _BULLET_LINK_RE.match(b)) and f"]({link.group(1)})" not in note_text]
+    return _append_bullets(note_text, heading, bullets)
+
+
+_BULLET_LINK_RE = re.compile(r"^- \[[^\]]*\]\(([^)]+)\)")
+
+
+def _section_re(heading: str) -> re.Pattern:
+    return re.compile(
+        rf"^{re.escape(heading.strip())}[ \t]*\n(.*?)(?=^## |^<!-- kg-recap-sid:|\Z)",
         re.DOTALL | re.MULTILINE,
     )
-    m = section_re.search(note_text)
+
+
+def _append_bullets(note_text: str, heading: str, bullets: list[str]) -> str:
+    heading = heading.strip()
+    if not heading or not bullets:
+        return note_text
+    m = _section_re(heading).search(note_text)
     if m:
         body = m.group(1).rstrip("\n")
         # a lone placeholder dash is replaced rather than left above real entries
         if body.strip() == "-":
             body = ""
-        merged = "\n".join(filter(None, [body, "\n".join(bullets)]))
-        return note_text[: m.start(1)] + merged + "\n\n" + note_text[m.end(1):]
+        merged = "\n".join([body, *bullets])
+        rest = note_text[m.end(1):]
+        return note_text[: m.start(1)] + merged + ("\n\n" if rest else "\n") + rest
 
     section = heading + "\n\n" + "\n".join(bullets) + "\n"
     anchor = _FIRST_BLOCK_RE.search(note_text)
