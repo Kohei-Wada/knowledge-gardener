@@ -327,6 +327,18 @@ def test_links_added_on_two_machines_at_once_both_survive(vault, other, day):
     assert git(vault, "status", "--porcelain") == ""
 
 
+def test_link_of_an_earlier_day_that_never_got_pushed_survives_too(vault, other, monkeypatch):
+    monkeypatch.setenv("KG_AUTO_RECAP_NO_PUSH", "1")
+    write(vault, index_target(vault))
+    monkeypatch.delenv("KG_AUTO_RECAP_NO_PUSH")
+    write(other, index_target(other), sid8="bbbb2222")
+    write(vault, index_target(vault, path=vault / "daily" / "2026-01-03.md"), date="2026-01-03", sid8="cccc3333")
+    git(other, "pull", "-q")
+    first, second = ((other / "daily" / f"{d}.md").read_text() for d in (DATE, "2026-01-03"))
+    assert "bbbb2222" in first and "aaaa1111" in first and "cccc3333" not in first
+    assert "cccc3333" in second and "aaaa1111" not in second
+
+
 def test_conflicting_hand_edits_are_left_for_a_person(vault, other):
     (other / "daily" / f"{DATE}.md").write_text("# Day\n\ntheir edit\n")
     write(other, index_target(other), sid8="bbbb2222")
