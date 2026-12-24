@@ -57,14 +57,18 @@ class SessionFile:
         self._written = ""
 
     def write(self, *, start_hhmm: str, end_hhmm: str, timeline_bullets: list[str],
+              created_heading: str, created_rels: list[str],
               references_heading: str, note_rels: list[str]) -> bool:
         lines = ["", render_header(start_hhmm, end_hhmm), "", "### Timeline", "",
                  *(escape_inline_tags(b) for b in timeline_bullets)]
         folder = str(self._path.parent.relative_to(self._vault))
-        notes = [rel for rel in note_rels if (self._vault / rel).is_file()]
-        if references_heading and notes:
-            lines += ["", references_heading, "",
-                      *(f"- [{pathlib.PurePosixPath(rel).stem}]({link_for(rel, folder)})" for rel in notes)]
+        if created_heading:
+            note_rels = [rel for rel in note_rels if rel not in created_rels]
+        for heading, rels in ((created_heading, created_rels), (references_heading, note_rels)):
+            notes = [rel for rel in rels if (self._vault / rel).is_file()]
+            if heading and notes:
+                lines += ["", heading, "",
+                          *(f"- [{pathlib.PurePosixPath(rel).stem}]({link_for(rel, folder)})" for rel in notes)]
         new = "\n".join(lines) + "\n"
         try:
             self._before = self._path.read_text(encoding="utf-8") if self._path.exists() else None

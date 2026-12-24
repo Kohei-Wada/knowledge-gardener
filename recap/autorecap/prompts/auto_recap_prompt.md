@@ -17,6 +17,7 @@ template: <path to the daily-note template, relative to the vault root, or empty
 references_section: <heading for notes consulted today, or empty>
 session_file: <path pattern of the per-session recap file, relative to the vault root, or empty>
 session_references: <heading for consulted notes inside a session file, or empty>
+session_created: <heading for created notes inside a session file, or empty>
 <!-- /kg-discovery -->
 ### Timeline
 
@@ -38,6 +39,7 @@ Derive `folder`, `filename`, and `insert_before` **only from what the vault READ
 - **references_section**: optional. If the README documents a section listing the notes a session consulted (as opposed to the ones it created), emit the exact heading line including its `##` prefix. If the README documents no such section, leave it empty — the runtime then records nothing, and never invents a heading of its own.
 - **session_file**: optional. If the README documents a folder that holds one file per work session, emit the file's path pattern relative to the vault root, using these literal placeholders where the README's rule puts the value: `{date}` (`YYYY-MM-DD`), `{start}` (`HHMM` the session started), `{host}` (machine name), `{sid}` (session id). Example shape: `<sessions-folder>/{date}/{start}-{host}-{sid}.md`. This is separate from the daily note: never put the session folder in `folder`. If the README documents no per-session file, leave it empty.
 - **session_references**: optional. If the README documents a heading inside a session file that lists the notes the session consulted, emit the exact heading line including its `#` prefix. Otherwise leave it empty.
+- **session_created**: optional. Same as `session_references`, for the heading inside a session file that lists the notes the session created. A created-notes section of the daily note is not this one.
 - **insert_before**: optional. If the README documents a heading that the recap block must precede (e.g. a trailing "関連リンク" / "Related" / "Carry over" section), emit the exact heading line (including the `##` prefix). If the README is silent on insertion order, leave the value empty — the script will append at end of file.
 
 **Tree-format READMEs**: when the README documents folder layout via a directory tree (ASCII or otherwise), the topmost directory in the tree often represents the vault root itself — i.e. it stands for `$KG_VAULT` rather than a subdirectory under it. Do NOT include that top node as a prefix on `folder`. Schematic example:

@@ -13,7 +13,7 @@ def _iso(when: _dt.datetime) -> str:
     return when.astimezone(_dt.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def tool_call(tool: str, tool_input: dict, when: _dt.datetime, *, result=None,
+def tool_call(tool: str, tool_input: dict, when: _dt.datetime, *, result=None, content="ok",
               is_error: bool = False, use_id: str | None = None) -> list[str]:
     """The two transcript lines of one tool call whose result arrived at `when`."""
     use_id = use_id or f"toolu_{next(_ids):06d}"
@@ -27,7 +27,7 @@ def tool_call(tool: str, tool_input: dict, when: _dt.datetime, *, result=None,
         "type": "user",
         "timestamp": _iso(when),
         "message": {"role": "user",
-                    "content": [{"type": "tool_result", "tool_use_id": use_id, "content": "ok", "is_error": is_error}]},
+                    "content": [{"type": "tool_result", "tool_use_id": use_id, "content": content, "is_error": is_error}]},
     }
     if result is not None:
         res["toolUseResult"] = result

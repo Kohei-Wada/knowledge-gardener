@@ -42,13 +42,14 @@ def vault(tmp_path, monkeypatch) -> Path:
 def target(vault: Path, **kw) -> DailyTarget:
     values = {"path": vault / "daily" / f"{DATE}.md", "insert_before": "", "template": None,
               "references_section": "## Consulted", "session_file": PATTERN,
-              "session_references": "### Consulted", **kw}
+              "session_references": "### Consulted", "session_created": "### Created", **kw}
     return DailyTarget(**values)
 
 
 def write(vault: Path, t: DailyTarget | None = None, **kw) -> bool:
     values = {"date": DATE, "sid8": "aaaa1111", "start_hhmm": "09:13", "end_hhmm": "09:40",
-              "timeline_bullets": ["- 09:13 did it"], "note_rels": ["notes/howto.md"], **kw}
+              "timeline_bullets": ["- 09:13 did it"], "note_rels": ["notes/howto.md"],
+              "created_rels": [], **kw}
     return write_recap(vault, t or target(vault), **values)
 
 
@@ -88,6 +89,19 @@ def test_later_pass_updates_the_same_file_even_if_the_start_moved(vault):
 def test_consulted_note_that_is_gone_is_not_linked(vault):
     write(vault, note_rels=["notes/gone.md"])
     assert "Consulted" not in (vault / SESSION_FILE).read_text()
+
+
+def test_created_notes_are_linked_above_the_consulted_ones_and_only_once(vault):
+    (vault / "notes" / "new.md").write_text("x\n")
+    write(vault, note_rels=["notes/new.md", "notes/howto.md"], created_rels=["notes/new.md", "notes/renamed.md"])
+    assert (vault / SESSION_FILE).read_text().endswith(
+        "\n### Created\n\n- [new](../../notes/new.md)\n\n### Consulted\n\n- [howto](../../notes/howto.md)\n")
+
+
+def test_without_a_created_heading_a_created_note_stays_a_consulted_one(vault):
+    write(vault, target(vault, session_created=""), created_rels=["notes/howto.md"])
+    text = (vault / SESSION_FILE).read_text()
+    assert "Created" not in text and "### Consulted\n\n- [howto]" in text
 
 
 def test_rejected_references_are_dropped_and_the_block_still_lands(vault):
@@ -177,10 +191,12 @@ def test_pull_that_never_started_a_rebase_is_not_retried(tmp_path, monkeypatch):
 
 def test_discovery_keys_round_trip_through_the_cache(tmp_path):
     out = parse_discovery("<!-- kg-discovery -->\nfolder: daily\nfilename_pattern: {date}.md\n"
-                          f"session_file: {PATTERN}\nsession_references: ### Consulted\n<!-- /kg-discovery -->")
+                          f"session_file: {PATTERN}\nsession_references: ### Consulted\n"
+                          "session_created: ### Created\n<!-- /kg-discovery -->")
     daily_note_resolver.write_discovery_cache("a" * 64, out)
     got = daily_note_resolver.read_discovery_cache("a" * 64)
-    assert (got["session_file"], got["session_references"]) == (PATTERN, "### Consulted")
+    assert (got["session_file"], got["session_references"], got["session_created"]) == (
+        PATTERN, "### Consulted", "### Created")
 
 
 def test_manual_recap_writes_the_session_file_from_the_cached_convention(tmp_path, vault, monkeypatch):

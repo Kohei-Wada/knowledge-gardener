@@ -3,7 +3,7 @@ from pathlib import Path
 
 from recap.autorecap.context import RecapContext
 from recap.autorecap.session_aggregator import SessionAggregator
-from tests.transcripts import write_transcript
+from tests.transcripts import tool_call, write_transcript
 
 
 def _ctx(transcript, vault=Path("/tmp")):
@@ -51,6 +51,29 @@ def test_read_inside_the_vault_becomes_a_referenced_note(tmp_path):
     agg = SessionAggregator(_ctx(t, vault)).aggregate()
     assert agg.referenced_notes == ["notes/foo.md"]
     assert not any("ReadNote" in line for line in agg.timeline)
+
+
+def test_only_files_written_new_inside_the_vault_are_created_notes(tmp_path):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    now = dt.datetime.now().astimezone()
+    created, updated = "File created successfully at: x", "The file x has been updated successfully."
+
+    def wrote(path, **kw):
+        return tool_call("Write", {"file_path": str(path), "content": "x"}, now, **kw)
+
+    t = tmp_path / "t.jsonl"
+    t.write_text("\n".join(sum([
+        wrote(vault / "notes/new.md", content=created),
+        wrote(vault / "notes/new.md", content=updated),
+        wrote(vault / "notes/old.md", content=updated),
+        wrote(vault / "notes/listed.md", content=[{"type": "text", "text": created}]),
+        wrote(vault / "notes/denied.md", content=created, is_error=True),
+        wrote(tmp_path / "outside.md", content=created),
+    ], [])) + "\n")
+    agg = SessionAggregator(_ctx(t, vault)).aggregate()
+    assert agg.created_notes == ["notes/new.md", "notes/listed.md"]
+    assert "Write notes/new.md ×2" in agg.timeline[0]
 
 
 def test_aggregates_the_day_the_context_was_created_for(tmp_path):
