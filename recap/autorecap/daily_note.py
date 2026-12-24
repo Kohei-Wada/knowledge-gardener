@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import datetime as _dt
 import os
 import pathlib
 import subprocess
@@ -324,7 +323,7 @@ class DailyNote:
         mechanically, so they are the first thing to give up.
         """
         assert self._repo_root is not None
-        subject = build_commit_subject(_dt.date.today().isoformat(), marker_key)
+        subject = build_commit_subject(self._today_str, marker_key)
         status = commit_file(self._repo_root, self._daily_path, subject)
         if status != REJECTED:
             return status

@@ -69,7 +69,8 @@ def test_writes_both_the_daily_block_and_the_session_file(vault):
     daily = (vault / "daily" / f"{DATE}.md").read_text()
     assert "kg-recap-sid:aaaa1111" in daily and "- [howto](../notes/howto.md)" in daily
     assert git(vault, "status", "--porcelain") == ""
-    assert git(vault, "rev-list", "--count", "HEAD").strip() == "3"
+    assert git(vault, "log", "-2", "--format=%s").splitlines() == [
+        f"water: {DATE} daily auto-recap (aaaa1111)", f"water: {DATE} session recap (aaaa1111)"]
 
 
 def test_vault_without_a_session_file_convention_is_unchanged(vault):
