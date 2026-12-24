@@ -9,6 +9,8 @@ Capture the current session's work — what happened (Timeline) — into today's
 
 The normal path **drives the `recap.manual_recap` CLI** instead of hand-editing the daily note. The CLI reads this session's transcript and upserts a per-session `kg-recap-sid:{sid8}` block — a `### Timeline` the CLI replaces wholesale on each run — the SAME block the auto-recap hooks maintain. Manual and auto recaps therefore converge on one block per session.
 
+When the vault declares that the daily note only lists session files under a heading, the CLI writes the Timeline to the session's own file and adds one link to the daily note. The steps below stay the same.
+
 ## When to Use
 
 - User says: "ここまで daily にまとめて" / "wrap up" / "今日の作業まとめて" / "recap this session" / "session を切る前に記録"
@@ -53,7 +55,7 @@ PYTHONPATH="${CLAUDE_PLUGIN_ROOT}" python3 -m recap.manual_recap \
 
 The CLI recaps the session it runs in: it takes the session id from `$CLAUDE_CODE_SESSION_ID`, finds that session's transcript under the Claude Code projects directory, and builds the Timeline from the tool calls recorded there (subagent calls included). You do not assemble it by hand. (To recap another session pass `--sid <session id or its first 8 characters>`; if the transcript lives somewhere unusual pass `--transcript <path>`. If you want a hand-authored, richer Timeline instead of the deterministic one, write it to a temp file and pass `--timeline-file` here and in Step 3 — rarely needed.)
 
-`--dry-run` prints a unified diff of the daily note and writes nothing.
+`--dry-run` prints a unified diff of the file that gets the Timeline (the daily note, or the session's file when the vault keeps a session index) and writes nothing.
 
 - Exit code **0** → show that diff to the user with the one-line rationale: "Capturing today's session into the per-session recap block so the next session can pick up context." Continue to **Step 3** on approval. Trigger phrases that count as implicit approval: "wrap up and write it" / "ここまでまとめて書いて".
 - Exit code **3** (no transcript found, or no material tool calls today) or **2** with `CLAUDE_CODE_SESSION_ID unset` → the Timeline path cannot run; fall back to the **No-transcript fallback** below, then **STOP** (do not run `recap.manual_recap` again).

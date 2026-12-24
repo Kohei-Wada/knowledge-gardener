@@ -56,9 +56,9 @@ class SessionFile:
         self._before: str | None = None
         self._written = ""
 
-    def write(self, *, start_hhmm: str, end_hhmm: str, timeline_bullets: list[str],
-              created_heading: str, created_rels: list[str],
-              references_heading: str, note_rels: list[str], skip_folders: str = "") -> bool:
+    def render(self, *, start_hhmm: str, end_hhmm: str, timeline_bullets: list[str],
+               created_heading: str, created_rels: list[str],
+               references_heading: str, note_rels: list[str], skip_folders: str = "") -> str:
         lines = ["", render_header(start_hhmm, end_hhmm), "", "### Timeline", "",
                  *(escape_inline_tags(b) for b in timeline_bullets)]
         folder = str(self._path.parent.relative_to(self._vault))
@@ -72,7 +72,9 @@ class SessionFile:
             if heading and notes:
                 lines += ["", heading, "",
                           *(f"- [{pathlib.PurePosixPath(rel).stem}]({link_for(rel, folder)})" for rel in notes)]
-        new = "\n".join(lines) + "\n"
+        return "\n".join(lines) + "\n"
+
+    def write(self, new: str) -> bool:
         try:
             self._before = self._path.read_text(encoding="utf-8") if self._path.exists() else None
             if new == self._before:

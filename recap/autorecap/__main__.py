@@ -29,8 +29,8 @@ from .session_aggregator import SessionAggregator
 from .daily_note_resolver import DailyNoteResolver
 from .gate import is_substantive, recap_interval_seconds
 from .transcript import slice_transcript
-from .writer import write_recap
-from .block import escape_inline_tags, existing_timeline_bullets, extract_timeline_bullets
+from .writer import write_recap, written_timeline
+from .block import escape_inline_tags, extract_timeline_bullets
 
 DEFAULT_MODEL = "sonnet"
 _SYSTEM_PROMPT = "You are knowledge-gardener's auto-recap writer. Follow the user message exactly."
@@ -151,8 +151,8 @@ class AutoRecap:
         mark_pass_started(ctx.sid8, started)
 
         previous: list[str] = []
-        if target is not None and target.path.is_file():
-            previous = existing_timeline_bullets(target.path.read_text(encoding="utf-8"), ctx.sid8)
+        if target is not None:
+            previous = written_timeline(ctx.vault, target, date=ctx.today_str, start_hhmm=agg.start_hhmm, sid8=ctx.sid8)
         mechanical = {escape_inline_tags(b) for b in agg.timeline}
         previous_is_composed = any(b not in mechanical for b in previous)
         since = covered if previous else None

@@ -27,6 +27,7 @@ class DailyTarget(typing.NamedTuple):
     session_references: str = ""
     session_created: str = ""
     session_links_skip: str = ""
+    session_index: str = ""
 
 # --- Discovery cache --------------------------------------------------------
 #
@@ -48,8 +49,9 @@ class DailyTarget(typing.NamedTuple):
 #   4 -> 5: session_file, session_references
 #   5 -> 6: session_created
 #   6 -> 7: session_links_skip
+#   7 -> 8: session_index
 
-_CACHE_SCHEMA_VERSION = 7
+_CACHE_SCHEMA_VERSION = 8
 _FILENAME_DATE_PLACEHOLDER = "{date}"
 
 
@@ -111,6 +113,7 @@ def read_discovery_cache(readme_hash: str) -> dict[str, str] | None:
         "session_references": (data.get("session_references") or "").strip(),
         "session_created": (data.get("session_created") or "").strip(),
         "session_links_skip": (data.get("session_links_skip") or "").strip(),
+        "session_index": (data.get("session_index") or "").strip(),
     }
 
 
@@ -138,6 +141,7 @@ def write_discovery_cache(readme_hash: str, discovery: dict[str, str]) -> None:
         "session_references": (discovery.get("session_references") or "").strip(),
         "session_created": (discovery.get("session_created") or "").strip(),
         "session_links_skip": (discovery.get("session_links_skip") or "").strip(),
+        "session_index": (discovery.get("session_index") or "").strip(),
         "discovered_at": _dt.datetime.now().isoformat(timespec="seconds"),
     }
     path = discovery_cache_path(readme_hash)
@@ -163,7 +167,7 @@ _DISCOVERY_BLOCK_RE = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 _DISCOVERY_LINE_RE = re.compile(
-    r"^\s*(folder|filename|filename_pattern|insert_before|template|references_section|session_file|session_references|session_created|session_links_skip)\s*:\s*(.*?)\s*$",
+    r"^\s*(folder|filename|filename_pattern|insert_before|template|references_section|session_file|session_references|session_created|session_links_skip|session_index)\s*:\s*(.*?)\s*$",
     re.IGNORECASE,
 )
 
@@ -175,7 +179,7 @@ def parse_discovery(claude_output: str) -> dict[str, str]:
     are exactly those Claude emitted with a non-empty value, lowercase.
     Supported keys: 'folder', 'filename', 'filename_pattern', 'insert_before',
     'template', 'references_section', 'session_file', 'session_references',
-    'session_created', 'session_links_skip'.
+    'session_created', 'session_links_skip', 'session_index'.
     """
     m = _DISCOVERY_BLOCK_RE.search(claude_output)
     if not m:
@@ -259,6 +263,7 @@ def resolve_daily_path(vault: pathlib.Path, discovery: dict[str, str]) -> DailyT
         session_references=discovery.get("session_references", ""),
         session_created=discovery.get("session_created", ""),
         session_links_skip=discovery.get("session_links_skip", ""),
+        session_index=discovery.get("session_index", ""),
     )
 
 
@@ -300,6 +305,7 @@ def pre_resolve_daily_path(
         session_references=(cached.get("session_references", "") if cached else ""),
         session_created=(cached.get("session_created", "") if cached else ""),
         session_links_skip=(cached.get("session_links_skip", "") if cached else ""),
+        session_index=(cached.get("session_index", "") if cached else ""),
     )
 
 

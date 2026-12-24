@@ -8,7 +8,7 @@ from typing import Callable
 from ..shared.fs import write_atomic
 from ..shared.hook_io import log
 from .block import copy_session_blocks, upsert_session_block
-from .references import upsert_references
+from .references import copy_session_links, link_for, upsert_references, upsert_session_link
 
 _DATE_PLACEHOLDER = "{{date}}"
 _MAX_REBASE_STEPS = 50
@@ -219,6 +219,7 @@ class DailyNote:
         self._template = template
         self._today_str = today_str
         self._insert_before = ""
+        self._index = ""
         self._replays: list[Callable[[str], str]] = []
         self._before: str | None = None
         self._with_block = ""
@@ -306,7 +307,26 @@ class DailyNote:
         self._written = new
         return True
 
+    def apply_session_link(self, heading: str, label: str, session_path: pathlib.Path) -> bool:
+        """List the session's file under `heading`; the only thing a vault with a session index gets here."""
+        self._index = heading
+        target = link_for(str(session_path), str(self._daily_path.parent))
+        try:
+            self._before = self._daily_path.read_text(encoding="utf-8") if self._daily_path.exists() else None
+            existing = self._seed() if self._before is None else self._before
+            new = upsert_session_link(existing, heading, label, target)
+            if new == existing:
+                return False
+            write_atomic(self._daily_path, new)
+        except OSError as e:
+            log(f"daily write failed: {e!r}")
+            return False
+        self._with_block = self._written = new
+        return True
+
     def resolve_conflict(self, rel: str, base: str, ours: str) -> str | None:
+        if self._index:
+            return self._resolve_index_conflict(rel, base, ours)
         if "kg-recap-sid:" not in ours:
             return None
         merged = copy_session_blocks(base, ours, self._insert_before)
@@ -314,6 +334,16 @@ class DailyNote:
             # what this run wrote, applied again on top of the remote's note
             for replay in self._replays:
                 merged = replay(merged)
+        return merged
+
+    def _resolve_index_conflict(self, rel: str, base: str, ours: str) -> str | None:
+        """Both sides added links: keep both. Any other text of ours the remote lacks is a person's to merge."""
+        if self._repo_root is None or (self._repo_root / rel).resolve().parent != self._daily_path.resolve().parent:
+            return None
+        merged = copy_session_links(copy_session_blocks(base, ours), ours, self._index)
+        if set(ours.split("\n")) - set(merged.split("\n")):
+            log(f"conflict beyond the session links, left for a person: {rel}")
+            return None
         return merged
 
     def commit(self, marker_key: str) -> str:
