@@ -5,7 +5,7 @@ import datetime as _dt
 import pathlib
 
 from ..shared.timeline import durable_change, duration_minutes, render_timeline
-from ..shared.tool_calls import READ_NOTE_TOOL, read_tool_calls
+from ..shared.tool_calls import READ_NOTE_TOOL, read_tool_calls, session_cwd
 from .context import RecapContext
 
 
@@ -21,6 +21,7 @@ class Aggregation:
     created_notes: list[str]
     consulted_notes: list[str]  # referenced_notes plus those a shell command printed
     entries: list[dict]
+    cwd: str  # where the session was opened, `~` for the home directory
 
     def entries_after(self, ts: float) -> list[dict]:
         return [e for e in self.entries if e["ts"] > ts]
@@ -50,6 +51,7 @@ def aggregate_transcript(transcript_path: str | pathlib.Path | None, date: _dt.d
         created_notes=list(dict.fromkeys(e["created_note"] for e in entries if "created_note" in e)),
         consulted_notes=list(dict.fromkeys(consulted)),
         entries=entries,
+        cwd=session_cwd(transcript_path),
     )
 
 

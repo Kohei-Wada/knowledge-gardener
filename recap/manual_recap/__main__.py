@@ -17,7 +17,7 @@ import sys
 import time
 
 from ..autorecap.block import extract_timeline_bullets, upsert_session_block
-from ..autorecap.daily_note_resolver import DailyTarget, cached_discovery, resolve_template
+from ..autorecap.daily_note_resolver import DailyTarget, cached_discovery, resolve_session_template, resolve_template
 from ..autorecap.session_aggregator import aggregate_transcript
 from ..autorecap.session_file import SessionFile, resolve_session_path
 from ..autorecap.writer import render_session, write_recap
@@ -90,6 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         session_created=cached.get("session_created", ""),
         session_links_skip=cached.get("session_links_skip", ""),
         session_index=cached.get("session_index", ""),
+        session_template=resolve_session_template(vault_path, cached.get("session_template")),
     )
 
     if args.dry_run:
@@ -97,8 +98,8 @@ def main(argv: list[str] | None = None) -> int:
         if target.session_index and path is not None:
             shown = path
             existing = path.read_text(encoding="utf-8") if path.is_file() else ""
-            new = render_session(SessionFile(vault_path, path), target, start_hhmm=start, end_hhmm=end,
-                                 timeline_bullets=timeline, created_rels=agg.created_notes,
+            new = render_session(SessionFile(vault_path, path), target, date=date, sid8=sid8, cwd=agg.cwd,
+                                 start_hhmm=start, end_hhmm=end, timeline_bullets=timeline, created_rels=agg.created_notes,
                                  consulted_rels=agg.consulted_notes)
         else:
             shown = daily_path
@@ -118,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
         vault_path, target, date=date, sid8=sid8,
         start_hhmm=start, end_hhmm=end, timeline_bullets=timeline,
         note_rels=agg.referenced_notes, created_rels=agg.created_notes,
-        consulted_rels=agg.consulted_notes, commit=not args.no_commit,
+        consulted_rels=agg.consulted_notes, cwd=agg.cwd, commit=not args.no_commit,
     ):
         sys.stderr.write("the vault's hooks rejected the recap; it was taken back out (see auto-recap.log)\n")
         return 1

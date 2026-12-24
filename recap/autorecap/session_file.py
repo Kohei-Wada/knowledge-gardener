@@ -1,8 +1,9 @@
 """One recap file per (session, day), at the path pattern the vault declares.
 
 Only the session that owns the file writes it, so machines never conflict on
-it. The whole file is rendered each pass. It opens with a blank line: hooks trim
-trailing ones, and `cat` of a day's files needs the sections kept apart.
+it. The whole file is rendered each pass, from the vault's template when it has
+one. The built-in form opens with a blank line: hooks trim trailing ones, and
+`cat` of a day's files needs the sections kept apart.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from ..shared.hook_io import log
 from .block import escape_inline_tags, recap_host, render_header
 from .daily_note import REJECTED, commit_file, roll_back
 from .references import link_for
+from .session_template import SessionTemplate, built_in_template
 
 _PLACEHOLDER_RE = re.compile(r"\{(date|start|host|sid)\}")
 
@@ -56,23 +58,32 @@ class SessionFile:
         self._before: str | None = None
         self._written = ""
 
-    def render(self, *, start_hhmm: str, end_hhmm: str, timeline_bullets: list[str],
+    def render(self, *, template: SessionTemplate | None, date: str, sid8: str, cwd: str,
+               start_hhmm: str, end_hhmm: str, timeline_bullets: list[str],
                created_heading: str, created_rels: list[str],
                references_heading: str, note_rels: list[str], skip_folders: str = "") -> str:
-        lines = ["", render_header(start_hhmm, end_hhmm), "", "### Timeline", "",
-                 *(escape_inline_tags(b) for b in timeline_bullets)]
-        folder = str(self._path.parent.relative_to(self._vault))
         skip = tuple(f"{name.strip().strip('/')}/" for name in skip_folders.split(",") if name.strip(" /"))
-        created_rels = [rel for rel in created_rels if not rel.startswith(skip)]
-        note_rels = [rel for rel in note_rels if not rel.startswith(skip)]
-        if created_heading:
-            note_rels = [rel for rel in note_rels if rel not in created_rels]
-        for heading, rels in ((created_heading, created_rels), (references_heading, note_rels)):
-            notes = [rel for rel in rels if (self._vault / rel).is_file()]
-            if heading and notes:
-                lines += ["", heading, "",
-                          *(f"- [{pathlib.PurePosixPath(rel).stem}]({link_for(rel, folder)})" for rel in notes)]
-        return "\n".join(lines) + "\n"
+        created = self._linkable(created_rels, skip)
+        consulted = self._linkable(note_rels, skip)
+        if template is None:
+            template = built_in_template(
+                render_header(start_hhmm, end_hhmm),
+                created_heading if created else "",
+                references_heading if [r for r in consulted if not created_heading or r not in created] else "")
+        if "created" in template.names:
+            consulted = [rel for rel in consulted if rel not in created]
+        return template.render({
+            "date": date, "start": start_hhmm, "end": end_hhmm, "host": recap_host(), "cwd": cwd, "sid": sid8,
+            "timeline": "\n".join(escape_inline_tags(b) for b in timeline_bullets),
+            "created": self._links(created), "references": self._links(consulted),
+        })
+
+    def _linkable(self, rels: list[str], skip: tuple[str, ...]) -> list[str]:
+        return [rel for rel in rels if not rel.startswith(skip) and (self._vault / rel).is_file()]
+
+    def _links(self, rels: list[str]) -> str:
+        folder = str(self._path.parent.relative_to(self._vault))
+        return "\n".join(f"- [{pathlib.PurePosixPath(rel).stem}]({link_for(rel, folder)})" for rel in rels)
 
     def write(self, new: str) -> bool:
         try:

@@ -20,6 +20,7 @@ session_references: <heading for consulted notes inside a session file, or empty
 session_created: <heading for created notes inside a session file, or empty>
 session_links_skip: <comma-separated folders a session file does not link to, or empty>
 session_index: <heading of the daily note's list of session files, or empty>
+session_template: <path to the session-file template, relative to the vault root, or empty>
 <!-- /kg-discovery -->
 ### Timeline
 
@@ -44,6 +45,7 @@ Derive `folder`, `filename`, and `insert_before` **only from what the vault READ
 - **session_created**: optional. Same as `session_references`, for the heading inside a session file that lists the notes the session created. A created-notes section of the daily note is not this one.
 - **session_links_skip**: optional. If the README says a session file does not link to notes in certain folders, emit those folders relative to the vault root, separated by commas. Otherwise leave it empty.
 - **session_index**: optional. If the README says the daily note lists that day's session files as links under a heading, and that the recap itself is not written into the daily note, emit the exact heading line including its `#` prefix. If the daily note still holds the recap text of each session, leave it empty.
+- **session_template**: optional. If the README names a template file that gives a session file its shape, emit its path relative to the vault root. It is not the daily-note template: never repeat `template` here. Otherwise leave it empty.
 - **insert_before**: optional. If the README documents a heading that the recap block must precede (e.g. a trailing "関連リンク" / "Related" / "Carry over" section), emit the exact heading line (including the `##` prefix). If the README is silent on insertion order, leave the value empty — the script will append at end of file.
 
 **Tree-format READMEs**: when the README documents folder layout via a directory tree (ASCII or otherwise), the topmost directory in the tree often represents the vault root itself — i.e. it stands for `$KG_VAULT` rather than a subdirectory under it. Do NOT include that top node as a prefix on `folder`. Schematic example:
