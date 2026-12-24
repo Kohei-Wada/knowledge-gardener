@@ -37,6 +37,11 @@ def recap_lock_path(sid8: str) -> pathlib.Path:
     return sessions_dir() / f".recap-{safe_sid}.lock"
 
 
+def vault_lock_path() -> pathlib.Path:
+    """Path to the lock that serializes vault writes between sessions on this machine."""
+    return kg_state_dir() / ".vault.lock"
+
+
 def discovery_cache_dir() -> pathlib.Path:
     """Where auto-recap caches per-vault README-driven discovery results."""
     return kg_state_dir() / "discovery"

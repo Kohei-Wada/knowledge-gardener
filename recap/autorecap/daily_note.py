@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import datetime as _dt
 import os
 import pathlib
 import subprocess
 from typing import Callable
 
+from ..shared.fs import write_atomic
 from ..shared.hook_io import log
 from .block import copy_session_blocks, upsert_session_block
 from .references import upsert_references
@@ -40,13 +40,12 @@ def run_git(args: list[str], cwd: pathlib.Path) -> tuple[int, str, str]:
     return proc.returncode, proc.stdout, proc.stderr
 
 
-def commit_and_push(
-    repo_root: pathlib.Path,
-    daily_path: pathlib.Path,
-    marker_key: str,
-    resolve: Resolver | None = None,
-) -> None:
-    rel = daily_path.relative_to(repo_root) if str(daily_path).startswith(str(repo_root)) else daily_path
+COMMITTED, CLEAN, REJECTED = "committed", "clean", "rejected"
+
+
+def commit_file(repo_root: pathlib.Path, path: pathlib.Path, subject: str) -> str:
+    """Commit one file. CLEAN when it already matches HEAD, REJECTED when git or a hook refused it."""
+    rel = path.relative_to(repo_root) if str(path).startswith(str(repo_root)) else path
     # pre-commit (best-effort)
     if (repo_root / ".pre-commit-config.yaml").is_file():
         try:
@@ -63,12 +62,10 @@ def commit_and_push(
     code, _, err = run_git(["add", str(rel)], repo_root)
     if code != 0:
         log(f"git add failed: {err[:200]!r}")
-        return
+        return REJECTED
     # already at HEAD: another session committed our block, or a fixer hook restored the committed text
     if run_git(["diff", "--cached", "--quiet", "--", str(rel)], repo_root)[0] == 0:
-        return
-    today = _dt.date.today().isoformat()
-    subject = build_commit_subject(today, marker_key)
+        return CLEAN
     # Path-limited: the vault is shared, so the index can hold files staged by
     # the user's own session. A bare `git commit` would sweep those in.
     code, _, err = run_git(
@@ -76,12 +73,42 @@ def commit_and_push(
         repo_root,
     )
     if code != 0:
-        log(f"git commit failed: {err[:200]!r}")
-        return
+        # hook output opens with the hooks that passed; the reason is at the end
+        log(f"git commit failed: {rel}: {err[-600:]!r}")
+        return REJECTED
+    return COMMITTED
+
+
+def push(repo_root: pathlib.Path, resolve: Resolver | None = None) -> None:
     if os.environ.get("KG_AUTO_RECAP_NO_PUSH") == "1":
-        log(f"push skipped (KG_AUTO_RECAP_NO_PUSH=1) for {today} {marker_key}")
+        log("push skipped (KG_AUTO_RECAP_NO_PUSH=1)")
         return
     _push_with_rebase(repo_root, resolve)
+
+
+def _same_but_whitespace(a: str, b: str) -> bool:
+    return "".join(a.split()) == "".join(b.split())
+
+
+def roll_back(repo_root: pathlib.Path, path: pathlib.Path, written: str, before: str | None) -> bool:
+    """Replace what a pass wrote with `before` (None = the file did not exist) and unstage it.
+
+    A rejected write left in the working tree blocks every later pull. Text that
+    is no longer ours, give or take a whitespace fixer, is someone's edit: keep it.
+    """
+    try:
+        if not _same_but_whitespace(path.read_text(encoding="utf-8"), written):
+            log(f"rejected recap left in place, the file changed since: {path}")
+            return False
+        if before is None:
+            path.unlink()
+        else:
+            write_atomic(path, before)
+    except OSError as e:
+        log(f"roll back failed: {e!r}")
+        return False
+    run_git(["reset", "-q", "--", str(path)], repo_root)
+    return True
 
 
 def _push_with_rebase(repo_root: pathlib.Path, resolve: Resolver | None = None,
@@ -98,7 +125,8 @@ def _push_with_rebase(repo_root: pathlib.Path, resolve: Resolver | None = None,
         if code == 0:
             return
         code, _, rebase_err = run_git(["pull", "--rebase"], repo_root)
-        if code != 0 and not (resolve and _resolve_rebase(repo_root, resolve)):
+        # a pull refused before it started a rebase (e.g. unmerged files) has nothing to resolve
+        if code != 0 and not (resolve and _rebase_in_progress(repo_root) and _resolve_rebase(repo_root, resolve)):
             # Never leave the vault half-rebased for the next session to find.
             run_git(["rebase", "--abort"], repo_root)
             log(f"git pull --rebase failed, push abandoned: {rebase_err[:200]!r}")
@@ -192,6 +220,9 @@ class DailyNote:
         self._today_str = today_str
         self._insert_before = ""
         self._replays: list[Callable[[str], str]] = []
+        self._before: str | None = None
+        self._with_block = ""
+        self._written = ""
 
     def _seed(self) -> str:
         """Initial body for a daily note that does not exist yet.
@@ -215,11 +246,8 @@ class DailyNote:
 
     def apply_block(self, sid8: str, *, start_hhmm: str, end_hhmm: str,
                     timeline_bullets: list[str], insert_before: str) -> bool:
-        existing = (
-            self._daily_path.read_text(encoding="utf-8")
-            if self._daily_path.exists()
-            else self._seed()
-        )
+        self._before = self._daily_path.read_text(encoding="utf-8") if self._daily_path.exists() else None
+        existing = self._seed() if self._before is None else self._before
         def replay(text: str) -> str:
             return upsert_session_block(
                 text, sid8, start_hhmm=start_hhmm, end_hhmm=end_hhmm,
@@ -243,6 +271,7 @@ class DailyNote:
             except OSError:
                 pass
             return False
+        self._with_block = self._written = new
         return True
 
     def apply_references(self, heading: str, note_rels: list[str], *,
@@ -274,9 +303,10 @@ class DailyNote:
             except OSError:
                 pass
             return False
+        self._written = new
         return True
 
-    def _resolve_conflict(self, rel: str, base: str, ours: str) -> str | None:
+    def resolve_conflict(self, rel: str, base: str, ours: str) -> str | None:
         if "kg-recap-sid:" not in ours:
             return None
         merged = copy_session_blocks(base, ours, self._insert_before)
@@ -286,7 +316,25 @@ class DailyNote:
                 merged = replay(merged)
         return merged
 
-    def commit(self, marker_key: str) -> None:
-        if self._repo_root is None:
-            return
-        commit_and_push(self._repo_root, self._daily_path, marker_key, self._resolve_conflict)
+    def commit(self, marker_key: str) -> str:
+        """Commit the note; on rejection retry without the references, then undo the write.
+
+        The vault's hooks judge what may be in the note. The references are copied
+        mechanically, so they are the first thing to give up.
+        """
+        assert self._repo_root is not None
+        subject = build_commit_subject(self._today_str, marker_key)
+        status = commit_file(self._repo_root, self._daily_path, subject)
+        if status != REJECTED:
+            return status
+        if self._written != self._with_block:
+            if not roll_back(self._repo_root, self._daily_path, self._written, self._with_block):
+                return REJECTED
+            self._written = self._with_block
+            self._replays = self._replays[:1]
+            log("retrying the daily note without the references section")
+            status = commit_file(self._repo_root, self._daily_path, subject)
+            if status != REJECTED:
+                return status
+        roll_back(self._repo_root, self._daily_path, self._written, self._before)
+        return REJECTED

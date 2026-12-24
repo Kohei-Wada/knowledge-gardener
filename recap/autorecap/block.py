@@ -80,7 +80,7 @@ def recap_host() -> str:
     return host.split(".")[0].strip()
 
 
-def _render_header(start: str, end: str) -> str:
+def render_header(start: str, end: str) -> str:
     host = recap_host()
     suffix = f"  @{host}" if host else ""
     return f"## Session {start}〜{end}{suffix}"
@@ -89,7 +89,7 @@ def _render_header(start: str, end: str) -> str:
 def _new_block(sid8, start, end, timeline_bullets) -> str:
     parts = [
         f"<!-- kg-recap-sid:{sid8} -->",
-        _render_header(start, end),
+        render_header(start, end),
         "",
         "### Timeline",
         *timeline_bullets,
@@ -111,7 +111,7 @@ def upsert_session_block(note_text: str, sid8: str, *, start_hhmm: str, end_hhmm
         # so the existing start is preserved for them).
         hm = _HEADER_RE.search(block)
         start = min(hm.group(1), start_hhmm) if hm else start_hhmm
-        new_header = _render_header(start, end_hhmm)
+        new_header = render_header(start, end_hhmm)
         block = _HEADER_RE.sub(lambda _m: new_header, block, count=1) if hm else block
         # replace timeline wholesale — caller owns the full list each Stop
         tm = _TIMELINE_RE.search(block)

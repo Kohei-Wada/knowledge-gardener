@@ -797,7 +797,7 @@ def test_no_commit_when_the_note_already_matches_head(tmp_path, monkeypatch):
     subprocess.run(["git", "commit", "-q", "-m", "other session"], cwd=repo, check=True)
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout
 
-    daily_note.commit_and_push(repo, note, "testabcd")
+    assert daily_note.commit_file(repo, note, "water: x") == daily_note.CLEAN
 
     assert subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout == head
     log_file = hook_io.log_path()

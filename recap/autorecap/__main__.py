@@ -27,9 +27,9 @@ from ..shared.pass_state import covered_until, last_pass_started, mark_covered, 
 from .context import RecapContext
 from .session_aggregator import SessionAggregator
 from .daily_note_resolver import DailyNoteResolver
-from .daily_note import DailyNote
 from .gate import is_substantive, recap_interval_seconds
 from .transcript import slice_transcript
+from .writer import write_recap
 from .block import escape_inline_tags, existing_timeline_bullets, extract_timeline_bullets
 
 DEFAULT_MODEL = "sonnet"
@@ -196,24 +196,12 @@ class AutoRecap:
                 return
             timeline_bullets = agg.timeline  # nothing composed to lose: write the mechanical log
 
-        note = DailyNote(
-            ctx.vault, target.path, template=target.template, today_str=ctx.today_str
-        )
-        if not note.apply_block(
-            ctx.sid8, start_hhmm=agg.start_hhmm, end_hhmm=agg.end_hhmm,
-            timeline_bullets=timeline_bullets, insert_before=target.insert_before,
+        if write_recap(
+            ctx.vault, target, date=ctx.today_str, sid8=ctx.sid8,
+            start_hhmm=agg.start_hhmm, end_hhmm=agg.end_hhmm,
+            timeline_bullets=timeline_bullets, note_rels=agg.referenced_notes,
         ):
             mark_covered(ctx.sid8, started)
-            return
-
-        note.apply_references(target.references_section, agg.referenced_notes, vault=ctx.vault)
-
-        if not note.has_repo:
-            log("vault not in a git repo - skipping commit")
-            mark_covered(ctx.sid8, started)
-            return
-        note.commit(ctx.sid8)
-        mark_covered(ctx.sid8, started)
         if substantive:
             resolver.persist_cache()
 
