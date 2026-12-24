@@ -6,7 +6,8 @@ sit in `<transcript minus .jsonl>/subagents/*.jsonl` and are read too.
 
 An entry is one completed call: `{"ts", "hhmm", "tool", "target", "status"}`,
 stamped with the local time its result arrived. A `Write` that made a new file
-inside the vault also carries that file's vault path as `created_note`. Calls that failed or were
+inside the vault also carries that file's vault path as `created_note`, and a shell command that
+printed notes by name carries them as `shell_notes`. Calls that failed or were
 denied are left out, as are navigation and plumbing tools and trivial shell
 commands. Secrets are redacted before a target leaves this module.
 """
@@ -16,6 +17,8 @@ import datetime as _dt
 import json
 import pathlib
 import re
+
+from .shell_reads import shell_read_paths
 
 ALWAYS_SKIP = frozenset({
     "Read",
@@ -167,16 +170,22 @@ def _result_text(content) -> str:
 
 
 def _entry(tool_name: str, tool_input: dict, tool_result, result_text: str, when: _dt.datetime,
-           vault: pathlib.Path | None) -> dict | None:
+           vault: pathlib.Path | None, cwd: str | None) -> dict | None:
     note_rel = created_rel = None
+    shell_notes: list[str] = []
     if tool_name == "Read":
         note_rel = _vault_relative(tool_input.get("file_path") or "", vault)
     elif tool_name == "Write" and result_text.startswith(_CREATED_RESULT):
         created_rel = _vault_relative(tool_input.get("file_path") or "", vault)
+    elif tool_name == "Bash" and vault is not None:
+        rels = (_vault_relative(str(p), vault) for p in shell_read_paths(tool_input.get("command") or "", cwd))
+        shell_notes = [_privacy_strip(rel) for rel in rels if rel]
     if tool_name in ALWAYS_SKIP and note_rel is None:
         return None
     if tool_name == "Bash" and _bash_head(tool_input.get("command") or "") in BASH_TRIVIAL:
-        return None
+        if not shell_notes:
+            return None
+        note_rel = ""  # nothing but consulting: no Timeline activity
     if note_rel is not None:
         tool_name, target = READ_NOTE_TOOL, note_rel
     else:
@@ -193,6 +202,8 @@ def _entry(tool_name: str, tool_input: dict, tool_result, result_text: str, when
     }
     if created_rel is not None:
         entry["created_note"] = _privacy_strip(created_rel)
+    if shell_notes:
+        entry["shell_notes"] = shell_notes
     return entry
 
 
@@ -209,7 +220,7 @@ def _local_time(ts: str) -> _dt.datetime | None:
 def _calls_in(path: pathlib.Path, date: _dt.date, vault: pathlib.Path | None,
               seen: set[str]) -> list[dict]:
     out: list[dict] = []
-    uses: dict[str, tuple[str, dict]] = {}
+    uses: dict[str, tuple[str, dict, str | None]] = {}
     try:
         f = path.open(encoding="utf-8", errors="replace")
     except OSError:
@@ -235,6 +246,7 @@ def _calls_in(path: pathlib.Path, date: _dt.date, vault: pathlib.Path | None,
                     uses[block.get("id") or ""] = (
                         block.get("name") or "?",
                         tool_input if isinstance(tool_input, dict) else {},
+                        d.get("cwd"),
                     )
                 elif block.get("type") == "tool_result":
                     use_id = block.get("tool_use_id") or ""
@@ -244,9 +256,9 @@ def _calls_in(path: pathlib.Path, date: _dt.date, vault: pathlib.Path | None,
                     if when is None or when.date() != date:
                         continue
                     seen.add(use_id)
-                    name, tool_input = uses[use_id]
+                    name, tool_input, cwd = uses[use_id]
                     entry = _entry(name, tool_input, d.get("toolUseResult"),
-                                   _result_text(block.get("content")), when, vault)
+                                   _result_text(block.get("content")), when, vault, cwd)
                     if entry is not None:
                         out.append(entry)
     return out

@@ -200,7 +200,7 @@ class AutoRecap:
             ctx.vault, target, date=ctx.today_str, sid8=ctx.sid8,
             start_hhmm=agg.start_hhmm, end_hhmm=agg.end_hhmm,
             timeline_bullets=timeline_bullets, note_rels=agg.referenced_notes,
-            created_rels=agg.created_notes,
+            created_rels=agg.created_notes, consulted_rels=agg.consulted_notes,
         ):
             mark_covered(ctx.sid8, started)
         if substantive:
