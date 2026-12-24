@@ -19,6 +19,7 @@ class Aggregation:
     timeline: list[str]
     referenced_notes: list[str]
     created_notes: list[str]
+    consulted_notes: list[str]  # referenced_notes plus those a shell command printed
     entries: list[dict]
 
     def entries_after(self, ts: float) -> list[dict]:
@@ -36,6 +37,8 @@ def aggregate_transcript(transcript_path: str | pathlib.Path | None, date: _dt.d
         return None
     start, end = entries[0]["hhmm"], entries[-1]["hhmm"]
     referenced = dict.fromkeys(e["target"] for e in entries if e["tool"] == READ_NOTE_TOOL and e["target"])
+    consulted = [rel for e in entries
+                 for rel in ([e["target"]] if e["tool"] == READ_NOTE_TOOL else []) + e.get("shell_notes", []) if rel]
     return Aggregation(
         start_hhmm=start,
         end_hhmm=end,
@@ -45,6 +48,7 @@ def aggregate_transcript(transcript_path: str | pathlib.Path | None, date: _dt.d
         timeline=render_timeline(entries),
         referenced_notes=list(referenced),
         created_notes=list(dict.fromkeys(e["created_note"] for e in entries if "created_note" in e)),
+        consulted_notes=list(dict.fromkeys(consulted)),
         entries=entries,
     )
 

@@ -31,8 +31,12 @@ def _vault_lock() -> Iterator[None]:
 
 def write_recap(vault: pathlib.Path, target: DailyTarget, *, date: str, sid8: str,
                 start_hhmm: str, end_hhmm: str, timeline_bullets: list[str],
-                note_rels: list[str], created_rels: list[str], commit: bool = True) -> bool:
-    """Write, commit and push. False when the vault refused the daily note's block."""
+                note_rels: list[str], created_rels: list[str], consulted_rels: list[str],
+                commit: bool = True) -> bool:
+    """Write, commit and push. False when the vault refused the daily note's block.
+
+    `note_rels` go to the daily note, `created_rels` and `consulted_rels` to the session's file.
+    """
     with _vault_lock():
         note = DailyNote(vault, target.path, template=target.template, today_str=date)
         note_changed = note.apply_block(
@@ -48,7 +52,8 @@ def write_recap(vault: pathlib.Path, target: DailyTarget, *, date: str, sid8: st
             candidate = SessionFile(vault, path)
             if candidate.write(start_hhmm=start_hhmm, end_hhmm=end_hhmm, timeline_bullets=timeline_bullets,
                                created_heading=target.session_created, created_rels=created_rels,
-                               references_heading=target.session_references, note_rels=note_rels):
+                               references_heading=target.session_references, note_rels=consulted_rels,
+                               skip_folders=target.session_links_skip):
                 session = candidate
 
         if not commit:

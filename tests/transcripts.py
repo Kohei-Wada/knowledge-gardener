@@ -14,7 +14,7 @@ def _iso(when: _dt.datetime) -> str:
 
 
 def tool_call(tool: str, tool_input: dict, when: _dt.datetime, *, result=None, content="ok",
-              is_error: bool = False, use_id: str | None = None) -> list[str]:
+              is_error: bool = False, cwd: str | None = None, use_id: str | None = None) -> list[str]:
     """The two transcript lines of one tool call whose result arrived at `when`."""
     use_id = use_id or f"toolu_{next(_ids):06d}"
     use = {
@@ -29,6 +29,8 @@ def tool_call(tool: str, tool_input: dict, when: _dt.datetime, *, result=None, c
         "message": {"role": "user",
                     "content": [{"type": "tool_result", "tool_use_id": use_id, "content": content, "is_error": is_error}]},
     }
+    if cwd is not None:
+        use["cwd"] = cwd
     if result is not None:
         res["toolUseResult"] = result
     return [json.dumps(use), json.dumps(res)]

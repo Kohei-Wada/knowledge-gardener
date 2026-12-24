@@ -76,6 +76,25 @@ def test_only_files_written_new_inside_the_vault_are_created_notes(tmp_path):
     assert "Write notes/new.md ×2" in agg.timeline[0]
 
 
+def test_note_printed_by_the_shell_is_consulted_but_not_a_daily_reference(tmp_path):
+    vault = tmp_path / "vault"
+    (vault / "notes").mkdir(parents=True)
+    for name in ("a.md", "b.md"):
+        (vault / "notes" / name).write_text("x")
+    (tmp_path / "outside.md").write_text("x")
+    now = dt.datetime.now().astimezone()
+    t = tmp_path / "t.jsonl"
+    t.write_text("\n".join(sum([
+        tool_call("Bash", {"command": "cat notes/b.md ../outside.md"}, now, cwd=str(vault)),
+        tool_call("Bash", {"command": "make && cat notes/a.md"}, now, cwd=str(vault)),
+        tool_call("Read", {"file_path": str(vault / "notes/a.md")}, now),
+    ], [])) + "\n")
+    agg = SessionAggregator(_ctx(t, vault)).aggregate()
+    assert agg.consulted_notes == ["notes/b.md", "notes/a.md"]
+    assert agg.referenced_notes == ["notes/a.md"]
+    assert len(agg.timeline) == 1 and "make" in agg.timeline[0] and "b.md" not in agg.timeline[0]
+
+
 def test_aggregates_the_day_the_context_was_created_for(tmp_path):
     t = write_transcript(tmp_path / "t.jsonl", ["10:00 tool=Edit target=a.md"])
     yesterday = (dt.date.today() - dt.timedelta(days=1)).isoformat()
