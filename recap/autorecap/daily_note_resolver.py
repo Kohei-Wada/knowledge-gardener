@@ -23,6 +23,8 @@ class DailyTarget(typing.NamedTuple):
     insert_before: str
     template: pathlib.Path | None
     references_section: str = ""
+    session_file: str = ""
+    session_references: str = ""
 
 # --- Discovery cache --------------------------------------------------------
 #
@@ -41,8 +43,9 @@ class DailyTarget(typing.NamedTuple):
 # discovery per machine.
 #   2 -> 3: references_section (v0.25.0)
 #   3 -> 4: references_section is actually stored (3 parsed it but never cached it)
+#   4 -> 5: session_file, session_references
 
-_CACHE_SCHEMA_VERSION = 4
+_CACHE_SCHEMA_VERSION = 5
 _FILENAME_DATE_PLACEHOLDER = "{date}"
 
 
@@ -100,7 +103,15 @@ def read_discovery_cache(readme_hash: str) -> dict[str, str] | None:
         "insert_before": (data.get("insert_before") or "").strip(),
         "template": (data.get("template") or "").strip(),
         "references_section": (data.get("references_section") or "").strip(),
+        "session_file": (data.get("session_file") or "").strip(),
+        "session_references": (data.get("session_references") or "").strip(),
     }
+
+
+def cached_discovery(vault: pathlib.Path) -> dict[str, str] | None:
+    """Discovery values cached for the vault's current conventions, if any."""
+    readme_hash = compute_readme_hash(vault)
+    return read_discovery_cache(readme_hash) if readme_hash else None
 
 
 def write_discovery_cache(readme_hash: str, discovery: dict[str, str]) -> None:
@@ -117,6 +128,8 @@ def write_discovery_cache(readme_hash: str, discovery: dict[str, str]) -> None:
         "insert_before": (discovery.get("insert_before") or "").strip(),
         "template": (discovery.get("template") or "").strip(),
         "references_section": (discovery.get("references_section") or "").strip(),
+        "session_file": (discovery.get("session_file") or "").strip(),
+        "session_references": (discovery.get("session_references") or "").strip(),
         "discovered_at": _dt.datetime.now().isoformat(timespec="seconds"),
     }
     path = discovery_cache_path(readme_hash)
@@ -142,7 +155,7 @@ _DISCOVERY_BLOCK_RE = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 _DISCOVERY_LINE_RE = re.compile(
-    r"^\s*(folder|filename|filename_pattern|insert_before|template|references_section)\s*:\s*(.*?)\s*$",
+    r"^\s*(folder|filename|filename_pattern|insert_before|template|references_section|session_file|session_references)\s*:\s*(.*?)\s*$",
     re.IGNORECASE,
 )
 
@@ -153,7 +166,7 @@ def parse_discovery(claude_output: str) -> dict[str, str]:
     Returns {} on missing/malformed block. Keys present in the returned dict
     are exactly those Claude emitted with a non-empty value, lowercase.
     Supported keys: 'folder', 'filename', 'filename_pattern', 'insert_before',
-    'template', 'references_section'.
+    'template', 'references_section', 'session_file', 'session_references'.
     """
     m = _DISCOVERY_BLOCK_RE.search(claude_output)
     if not m:
@@ -233,6 +246,8 @@ def resolve_daily_path(vault: pathlib.Path, discovery: dict[str, str]) -> DailyT
         insert_before=discovery.get("insert_before", ""),
         template=resolve_template(vault, discovery.get("template")),
         references_section=discovery.get("references_section", ""),
+        session_file=discovery.get("session_file", ""),
+        session_references=discovery.get("session_references", ""),
     )
 
 
@@ -270,6 +285,8 @@ def pre_resolve_daily_path(
         insert_before=insert_before,
         template=resolve_template(vault, cached.get("template") if cached else ""),
         references_section=(cached.get("references_section", "") if cached else ""),
+        session_file=(cached.get("session_file", "") if cached else ""),
+        session_references=(cached.get("session_references", "") if cached else ""),
     )
 
 

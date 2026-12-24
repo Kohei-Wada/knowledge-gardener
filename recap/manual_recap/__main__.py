@@ -17,8 +17,9 @@ import sys
 import time
 
 from ..autorecap.block import extract_timeline_bullets, upsert_session_block
-from ..autorecap.daily_note import DailyNote
+from ..autorecap.daily_note_resolver import DailyTarget, cached_discovery
 from ..autorecap.session_aggregator import aggregate_transcript
+from ..autorecap.writer import write_recap
 from ..shared.pass_state import mark_covered
 
 
@@ -92,13 +93,19 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write("".join(diff))
         return 0
 
-    note = DailyNote(pathlib.Path(vault), daily_path)
-    changed = note.apply_block(
-        sid8, start_hhmm=start, end_hhmm=end,
-        timeline_bullets=timeline, insert_before=args.insert_before,
+    vault_path = pathlib.Path(vault)
+    cached = cached_discovery(vault_path) or {}
+    target = DailyTarget(
+        path=daily_path, insert_before=args.insert_before, template=None,
+        session_file=cached.get("session_file", ""), session_references=cached.get("session_references", ""),
     )
-    if changed and not args.no_commit and note.has_repo:
-        note.commit(sid8)
+    if not write_recap(
+        vault_path, target, date=_dt.date.today().isoformat(), sid8=sid8,
+        start_hhmm=start, end_hhmm=end, timeline_bullets=timeline,
+        note_rels=agg.referenced_notes, commit=not args.no_commit,
+    ):
+        sys.stderr.write("the vault's hooks rejected the daily note; the block was taken back out (see auto-recap.log)\n")
+        return 1
     mark_covered(sid8, started)
     return 0
 
