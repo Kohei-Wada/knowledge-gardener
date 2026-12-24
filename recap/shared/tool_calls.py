@@ -277,3 +277,23 @@ def read_tool_calls(transcript_path: str | pathlib.Path | None, date: _dt.date,
         entries.extend(_calls_in(path, date, vault, seen))
     entries.sort(key=lambda e: e["ts"])
     return entries
+
+
+def session_cwd(transcript_path: str | pathlib.Path) -> str:
+    """The directory the session was opened in, home shortened to `~`; "" when the transcript names none."""
+    try:
+        with pathlib.Path(transcript_path).open(encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if '"cwd"' not in line:
+                    continue
+                try:
+                    cwd = json.loads(line).get("cwd")
+                except (json.JSONDecodeError, AttributeError):
+                    continue
+                if isinstance(cwd, str) and cwd:
+                    home = str(pathlib.Path.home())
+                    # `~/`, not `~`: a bare tilde is null in YAML frontmatter
+                    return "~/" + cwd[len(home):].lstrip("/") if f"{cwd}/".startswith(f"{home}/") else cwd
+    except OSError:
+        pass
+    return ""

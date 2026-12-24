@@ -12,6 +12,7 @@ from .block import existing_timeline_bullets, extract_timeline_bullets, recap_ho
 from .daily_note import COMMITTED, REJECTED, DailyNote, find_repo_root, push
 from .daily_note_resolver import DailyTarget
 from .session_file import SessionFile, resolve_session_path
+from .session_template import load_template
 
 
 @contextlib.contextmanager
@@ -30,9 +31,10 @@ def _vault_lock() -> Iterator[None]:
         yield
 
 
-def render_session(session: SessionFile, target: DailyTarget, *, start_hhmm: str, end_hhmm: str,
-                   timeline_bullets: list[str], created_rels: list[str], consulted_rels: list[str]) -> str:
+def render_session(session: SessionFile, target: DailyTarget, *, date: str, sid8: str, cwd: str,
+                   start_hhmm: str, end_hhmm: str, timeline_bullets: list[str], created_rels: list[str], consulted_rels: list[str]) -> str:
     return session.render(
+        template=load_template(target.session_template), date=date, sid8=sid8, cwd=cwd,
         start_hhmm=start_hhmm, end_hhmm=end_hhmm, timeline_bullets=timeline_bullets,
         created_heading=target.session_created, created_rels=created_rels,
         references_heading=target.session_references, note_rels=consulted_rels,
@@ -44,7 +46,9 @@ def written_timeline(vault: pathlib.Path, target: DailyTarget, *, date: str, sta
     if target.session_index:
         path = resolve_session_path(vault, target.session_file, date=date, start_hhmm=start_hhmm, sid8=sid8)
         if path is not None and path.is_file():
-            return extract_timeline_bullets(path.read_text(encoding="utf-8")) or []
+            text = path.read_text(encoding="utf-8")
+            template = load_template(target.session_template)
+            return template.timeline_bullets(text) if template else extract_timeline_bullets(text) or []
     if target.path.is_file():
         return existing_timeline_bullets(target.path.read_text(encoding="utf-8"), sid8)
     return []
@@ -57,7 +61,7 @@ def session_label(start_hhmm: str) -> str:
 def write_recap(vault: pathlib.Path, target: DailyTarget, *, date: str, sid8: str,
                 start_hhmm: str, end_hhmm: str, timeline_bullets: list[str],
                 note_rels: list[str], created_rels: list[str], consulted_rels: list[str],
-                commit: bool = True) -> bool:
+                cwd: str = "", commit: bool = True) -> bool:
     """Write, commit and push. False when the vault refused the file that holds the Timeline.
 
     That is the session's own file when the vault keeps a session index in the
@@ -86,7 +90,7 @@ def write_recap(vault: pathlib.Path, target: DailyTarget, *, date: str, sid8: st
         session_status = None
         if path is not None:
             session = SessionFile(vault, path)
-            text = render_session(session, target, start_hhmm=start_hhmm, end_hhmm=end_hhmm,
+            text = render_session(session, target, date=date, sid8=sid8, cwd=cwd, start_hhmm=start_hhmm, end_hhmm=end_hhmm,
                                   timeline_bullets=timeline_bullets, created_rels=created_rels,
                                   consulted_rels=consulted_rels)
             if session.write(text) and repo_root is not None:
